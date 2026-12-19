@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Smart-будинок</title>
+<style>
+  /* Кольори з Adobe Color (комплементарна схема): синій #1E66C8, бурштиновий #C78D1E, темний #2E3947 */
+  body { font-family: Arial, sans-serif; font-size: 15px; margin: 0; background: #eef1f6; color: #2E3947; }
+  header { background: #2E3947; color: white; padding: 10px 20px; display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 20px; margin: 0 auto 0 0; }
+  main { padding: 0 20px 20px; }
+  a { color: #1E66C8; }
+
+  button { padding: 6px 12px; border: 0; border-radius: 4px; background: #1E66C8; color: white; font-size: 14px; cursor: pointer; }
+  button:hover { opacity: 0.8; }
+  button.gray { background: #8a95a3; }
+  button svg { vertical-align: middle; margin-right: 4px; }
+
+  /* таблиця приладів */
+  table { width: 100%; border-collapse: collapse; background: white; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid #ddd; text-align: left; }
+  th { background: #dfe6ef; }
+  tr.new { background: #d6eaf8; }                 /* щойно доданий прилад */
+
+  /* перемикач, як вимикач на стіні [Аналогія / Афорданс]; бурштиновий = увімкнено */
+  .sw { width: 44px; height: 22px; border-radius: 11px; background: #8a95a3; padding: 0; position: relative; vertical-align: middle; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: white; }
+  .sw.on { background: #C78D1E; }
+  .sw.on::after { left: 24px; }
+
+  /* форма додавання */
+  .cols { display: flex; gap: 30px; }
+  form, #inRoom { background: white; padding: 10px 20px; border-radius: 6px; }
+  form { width: 340px; }
+  form input, form select { width: 100%; box-sizing: border-box; padding: 6px; font-size: 14px; }
+  .err { color: #b00020; font-size: 13px; }
+
+  #msg { background: #fdf3dc; border-left: 5px solid #C78D1E; padding: 8px; margin: 10px 0; }
+  #msg:empty { display: none; }
+  #help { background: white; border-left: 5px solid #1E66C8; padding: 1px 20px 10px; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Smart-будинок</h1>
+  <!-- [Піктограма 1: переглянути прилади] -->
+  <button id="btnList" onclick="showList()">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Мої прилади</button>
+  <!-- [Піктограма 2: додати прилад] -->
+  <button id="btnAdd" onclick="showAdd()">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>Додати прилад</button>
+  <button onclick="$('help').hidden = !$('help').hidden">?</button>
+</header>
+
+<main>
+  <!-- [Е-підтримка: система допомоги] -->
+  <div id="help" hidden>
+    <p><b>Як додати прилад?</b></p>
+    <ol>
+      <li>Натисніть «Додати прилад» угорі.</li>
+      <li>Введіть назву, оберіть тип приладу і кімнату.</li>
+      <li>Натисніть «Додати прилад» під формою – він з’явиться у списку.</li>
+    </ol>
+  </div>
+
+  <!-- [Е-підтримка: breadcrumbs] -->
+  <p id="crumbs"></p>
+
+  <!-- ===== Екран 1: список приладів ===== -->
+  <section id="list">
+    <!-- [Пошук / фільтрація / сортування] -->
+    <p>
+      Пошук: <input type="text" id="q" placeholder="назва приладу" oninput="render()">
+      Кімната: <select id="fRoom" onchange="render()"></select>
+      Сортувати: <select id="sort" onchange="render()">
+        <option value="name">за назвою</option>
+        <option value="room">за кімнатою</option>
+        <option value="on">спочатку увімкнені</option>
+      </select>
+    </p>
+    <div id="msg"></div>
+    <table>
+      <thead><tr><th>Прилад</th><th>Кімната</th><th>Тип</th><th>Стан</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <!-- ===== Екран 2: додавання приладу ===== -->
+  <section id="add" hidden>
+    <h2>Додати новий прилад</h2>
+    <div class="cols">
+      <form>
+        <p>
+          <label>Назва приладу<br><input type="text" id="name" placeholder="наприклад, Лампа біля ліжка"></label>
+          <span class="err" id="err_name"></span>
+        </p>
+        <p>
+          <label>Тип приладу<br><select id="type"></select></label>
+          <span class="err" id="err_type"></span>
+        </p>
+        <p>
+          <label>Кімната<br><select id="room" onchange="showRoomDevices()"></select></label>
+          <span class="err" id="err_room"></span>
+        </p>
+        <button type="button" onclick="addDevice()">Додати прилад</button>
+        <!-- [Евристика 3: користувач може скасувати дію] -->
+        <button type="button" class="gray" onclick="showList()">Скасувати</button>
+        <p></p>
+      </form>
+      <!-- [Евристика 6: розпізнавання – видно, що вже є в кімнаті] -->
+      <div id="inRoom"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+var rooms = ['Вітальня', 'Кухня', 'Спальня', 'Дитяча'];
+var types = ['Лампа', 'Розетка', 'Термостат', 'Датчик', 'Камера'];
+var devices = [
+  { name: 'Люстра',           room: 'Вітальня', type: 'Лампа',     on: true  },
+  { name: 'Телевізор',        room: 'Вітальня', type: 'Розетка',   on: false },
+  { name: 'Кондиціонер',      room: 'Вітальня', type: 'Термостат', on: true  },
+  { name: 'Лампа над столом', room: 'Кухня',    type: 'Лампа',     on: false },
+  { name: 'Датчик диму',      room: 'Кухня',    type: 'Датчик',    on: true  },
+  { name: 'Нічник',           room: 'Спальня',  type: 'Лампа',     on: true  },
+  { name: 'Камера-няня',      room: 'Дитяча',   type: 'Камера',    on: true  }
+];
+var lastAdded = null;       // останній доданий прилад
+
+function $(id) { return document.getElementById(id); }
+
+function fillSelect(id, items, firstText) {
+  $(id).innerHTML = '<option value="">' + firstText + '</option>' + items.map(x => '<option>' + x + '</option>').join('');
+}
+
+// ---------- Екран 1: список ----------
+function showList() {
+  $('list').hidden = false;
+  $('add').hidden = true;
+  $('crumbs').innerHTML = 'Головна';
+  render();
+}
+
+function render() {
+  var q = $('q').value.toLowerCase(), room = $('fRoom').value, sort = $('sort').value;
+
+  // пошук + фільтр за кімнатою
+  var list = devices.filter(d => d.name.toLowerCase().includes(q) && (!room || d.room == room));
+
+  // сортування
+  list.sort((a, b) => sort == 'room' ? a.room.localeCompare(b.room) : sort == 'on' ? b.on - a.on : a.name.localeCompare(b.name));
+
+  // [Пряме маніпулювання] доданий прилад одразу з’являється першим у списку
+  if (list.includes(lastAdded)) list = [lastAdded].concat(list.filter(d => d != lastAdded));
+
+  $('rows').innerHTML = list.map(d =>
+    '<tr class="' + (d == lastAdded ? 'new' : '') + '"><td>' + d.name + '</td><td>' + d.room + '</td><td>' + d.type + '</td>' +
+    '<td><button class="sw' + (d.on ? ' on' : '') + '" onclick="toggle(' + devices.indexOf(d) + ')"></button> ' + (d.on ? 'Увімкнено' : 'Вимкнено') + '</td></tr>'
+  ).join('') || '<tr><td colspan="4">Нічого не знайдено</td></tr>';
+}
+
+// [Пряме маніпулювання] клік по перемикачу одразу змінює стан приладу
+function toggle(i) {
+  devices[i].on = !devices[i].on;
+  $('msg').textContent = '';
+  render();
+}
+
+// ---------- Екран 2: додавання ----------
+function showAdd() {
+  $('list').hidden = true;
+  $('add').hidden = false;
+  $('crumbs').innerHTML = '<a href="#" onclick="showList()">Головна</a> › Додати прилад';
+  $('msg').textContent = '';
+  $('name').value = '';
+  $('type').value = '';
+  $('room').value = $('fRoom').value;       // кімната підставляється з фільтра (менше вводу)
+  ['name', 'type', 'room'].forEach(id => check(id, 'ok', ''));
+  showRoomDevices();
+}
+
+function showRoomDevices() {
+  var r = $('room').value;
+  if (!r) { $('inRoom').innerHTML = 'Оберіть кімнату – тут з’явиться список приладів, які в ній вже є.'; return; }
+  var items = devices.filter(d => d.room == r).map(d => '<li>' + d.name + ' (' + d.type + ')</li>').join('');
+  $('inRoom').innerHTML = 'У кімнаті «' + r + '» вже є:<ul>' + (items || '<li>поки що немає приладів</li>') + '</ul>';
+}
+
+// [Евристика 5: запобігання помилкам] порожнє поле підсвічується червоним і підписується
+function check(id, value, text) {
+  $(id).style.border = value ? '' : '2px solid #b00020';
+  $('err_' + id).textContent = value ? '' : text;
+  return !!value;
+}
+
+function addDevice() {
+  var name = $('name').value.trim(), type = $('type').value, room = $('room').value;
+  var okName = check('name', name, 'Введіть назву приладу');
+  var okType = check('type', type, 'Оберіть тип приладу');
+  var okRoom = check('room', room, 'Оберіть кімнату');
+  if (!okName || !okType || !okRoom) return;
+
+  lastAdded = { name: name, room: room, type: type, on: false };
+  devices.push(lastAdded);
+  $('q').value = '';
+  $('fRoom').value = room;
+  showList();
+  // [Евристика 1: видимість стану системи] повідомлення про результат
+  $('msg').textContent = 'Прилад «' + name + '» додано до кімнати «' + room + '».';
+}
+
+// ---------- Старт ----------
+fillSelect('fRoom', rooms, 'Усі кімнати');
+fillSelect('type', types, '— оберіть тип —');
+fillSelect('room', rooms, '— оберіть кімнату —');
+showList();
+</script>
+</body>
+</html>
